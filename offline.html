@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="theme-color" content="#1e3d50"/>
+  <title>MedCodeSnap — Offline</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png"/>
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f2f6f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; color: #112233; padding: 24px; box-sizing: border-box; }
+    .box { background: #fff; border-radius: 16px; padding: 32px 26px; max-width: 380px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.08); }
+    img { width: 64px; height: 64px; border-radius: 14px; margin-bottom: 14px; }
+    h1 { font-size: 19px; margin: 0 0 8px; }
+    p { font-size: 14px; color: #607080; line-height: 1.6; margin: 0 0 20px; }
+    button { background: #00C896; color: #fff; border: 0; border-radius: 8px; padding: 12px 22px; font-size: 14px; font-weight: 700; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <img src="/icons/icon-192.png" alt=""/>
+    <h1>You're offline</h1>
+    <p>MedCodeSnap needs an internet connection to read clinical notes. Check your connection and try again.</p>
+    <button onclick="location.reload()">Try again</button>
+  </div>
+</body>
+</html>

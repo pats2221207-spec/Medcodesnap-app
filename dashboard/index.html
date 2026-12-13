@@ -2,7 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <!-- Installable web app (home-screen app) -->
+  <link rel="manifest" href="/manifest.webmanifest"/>
+  <meta name="theme-color" content="#1e3d50"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-title" content="MedCodeSnap"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"/>
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png"/>
+  <script src="/pwa.js" defer></script>
   <title>MedCodeSnap — Dashboard</title>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -329,6 +339,39 @@
     /* dx-item: input fills remaining space now that wrapper div is gone */
     .dx-item input { flex: 1; }
 
+    /* Free vs Pro plan (PWA / free tier). body.plan-free hides Pro-only tools;
+       body.plan-pro hides the upgrade prompts. Until the plan is known, both
+       Pro tools and upgrade prompts stay hidden (no flash of the wrong UI). */
+    body:not(.plan-pro) .pro-only { display: none !important; }
+    body:not(.plan-free) .free-only { display: none !important; }
+    .plan-badge { font-size: 10px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; border-radius: 999px; padding: 3px 9px; background: rgba(255,255,255,0.14); color: #fff; }
+    body.plan-pro .plan-badge { background: var(--teal); }
+    .upgrade-card { background: var(--teal-dim); border: 1px solid var(--teal-border); border-radius: 12px; padding: 14px 16px; margin: 14px 0; }
+    .upgrade-card h4 { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 800; color: var(--text); margin-bottom: 4px; }
+    .upgrade-card p { font-size: 12px; color: var(--muted); line-height: 1.55; margin-bottom: 10px; }
+    .upgrade-card .price { color: var(--teal-dark); font-weight: 700; }
+    .upgrade-btn { width: 100%; background: var(--slate); color: #fff; border: 0; border-radius: 8px; padding: 11px; font-size: 13px; font-weight: 700; font-family: 'Inter', sans-serif; cursor: pointer; }
+    .upgrade-btn:hover { background: var(--slate-mid); }
+    .copy-all-btn { width: 100%; background: var(--teal); color: #fff; border: 0; border-radius: 8px; padding: 11px; font-size: 13px; font-weight: 700; font-family: 'Inter', sans-serif; cursor: pointer; margin-top: 10px; }
+    .copy-all-btn:hover { background: var(--teal-dark); }
+    .copy-code-btn { background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; font-family: 'Inter', sans-serif; }
+    .copy-code-btn:hover, .copy-code-btn.copied { border-color: var(--teal); color: var(--teal-dark); }
+    /* Upgrade card on the dark left panel */
+    .left .upgrade-card { background: rgba(0,200,150,0.10); }
+    .left .upgrade-card h4 { color: #fff; }
+    .left .upgrade-card p { color: rgba(255,255,255,0.72); }
+    .left .upgrade-card p strong { color: #fff; }
+    .left .upgrade-card .price { color: var(--teal); }
+    .left .upgrade-btn { background: var(--teal); }
+    .left .upgrade-btn:hover { background: var(--teal-dark); }
+    /* Phones: give each ICD-10 row room — code + buttons on top, description below */
+    @media (max-width: 768px) {
+      .icd-top { flex-wrap: wrap; }
+      .icd-code-input { flex: 1 1 90px; width: auto; min-width: 0; }
+      .icd-actions { order: 2; }
+      .icd-desc-input { order: 3; flex: 1 1 100%; }
+    }
+
     ::-webkit-scrollbar { width: 5px; }
     ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 3px; }
   </style>
@@ -338,6 +381,7 @@
 <nav>
   <div class="logo">MEDCODESNAP</div>
   <div class="nav-right">
+    <span class="plan-badge" id="planBadge" style="display:none;"></span>
     <span class="nav-email" id="navEmail"></span>
     <button class="signout-btn" onclick="signOut()">Sign Out</button>
   </div>
@@ -372,7 +416,7 @@
       </div>
 
       <!-- Google Sheets connection (3.3) -->
-      <div class="sheets-connect-wrap" id="sheetsConnectWrap">
+      <div class="sheets-connect-wrap pro-only" id="sheetsConnectWrap">
         <label>Google Sheets</label>
         <button class="sheets-connect-btn" id="sheetsConnectBtn" onclick="openSheetsWizard()" style="display:none;">📊 Connect Google Sheets</button>
         <div class="sheets-connected-pill" id="sheetsConnectedPill" style="display:none;">
@@ -383,7 +427,7 @@
       </div>
 
       <!-- Tab selector (Change 4) -->
-      <div class="tab-selector-wrap">
+      <div class="tab-selector-wrap pro-only">
         <label>Select Provider Sheet</label>
         <select class="tab-select" id="tabSelect">
           <option value="">Loading tabs…</option>
@@ -392,6 +436,13 @@
       </div>
 
       <button class="btn-teal" id="analyzeBtn" onclick="analyze()" disabled>Analyze Note →</button>
+
+      <!-- Free plan: upgrade prompt (Pro = $49/month founding price) -->
+      <div class="upgrade-card free-only">
+        <h4>You're on MedCodeSnap Free</h4>
+        <p>Free gives you ICD-10 codes to copy and paste. Upgrade to <strong>Pro</strong> to transfer results to Google Sheets and download Excel or Word files — <span class="price">$49/month founding price</span>.</p>
+        <button class="upgrade-btn" onclick="goToStripe()">Upgrade to Pro — $49/mo →</button>
+      </div>
     </div>
   </div>
 
@@ -421,7 +472,7 @@
 
       <!-- Results (Change 5 & 6) -->
       <div id="resState">
-        <div class="ok-bar">✅ Coding complete — review and edit below before exporting</div>
+        <div class="ok-bar"><span class="pro-only">✅ Coding complete — review and edit below before exporting</span><span class="free-only">✅ Coding complete — review, then copy the codes you need</span></div>
 
         <!-- Patient Info -->
         <div class="rc">
@@ -461,6 +512,7 @@
           <div class="rc-body">
             <div id="icdList" style="display:flex;flex-direction:column;gap:10px;"></div>
             <button class="add-btn" onclick="addICD('','')">➕ Add ICD-10 code</button>
+            <button class="copy-all-btn" id="copyAllBtn" onclick="copyAllCodes()">📋 Copy all ICD-10 codes</button>
           </div>
         </div>
 
@@ -469,7 +521,7 @@
         <div class="inline-ok"  id="exportOk"></div>
 
         <!-- Export As button -->
-        <div class="export-wrap" id="exportWrap">
+        <div class="export-wrap pro-only" id="exportWrap">
           <button class="export-btn" onclick="toggleExportMenu()">
             Export As <span class="export-caret">▲</span>
           </button>
@@ -478,6 +530,12 @@
             <div class="export-option" onclick="doExport('xlsx')">📗 Download as Excel (.xlsx)</div>
             <div class="export-option" onclick="doExport('docx')">📄 Download as Word (.docx)</div>
           </div>
+        </div>
+
+        <div class="upgrade-card free-only" id="resultsUpgradeCard">
+          <h4>Need to export these results?</h4>
+          <p>Google Sheets transfer and Excel / Word downloads are part of <strong>Pro</strong> — <span class="price">$49/month founding price</span>.</p>
+          <button class="upgrade-btn" onclick="goToStripe()">Upgrade to Pro — $49/mo →</button>
         </div>
 
         <button class="reset-btn" onclick="reset()">Code another note →</button>
@@ -492,15 +550,11 @@
   </div>
 </div>
 
-<!-- Paywall (3.4) — blocking, not silent; never auto-charges. -->
+<!-- Payment confirmation overlay (3.4). Shown only while returning from Stripe
+     checkout (?billing=pending). There is no longer a "trial ended" lockout:
+     non-paying accounts use the Free plan instead (see applyPlan()). -->
 <div class="paywall-overlay" id="paywallOverlay">
   <div class="paywall-box">
-    <div id="paywallBlocked" style="display:none;">
-      <div class="paywall-icon">🔒</div>
-      <h2>Your free trial has ended</h2>
-      <p>Your 14-day trial is over. Add billing info to keep using MedCodeSnap — you won't be charged automatically; you'll complete payment on Stripe's secure checkout page.</p>
-      <button class="btn-teal" onclick="goToStripe()">Subscribe Now →</button>
-    </div>
     <div id="paywallConfirming" style="display:none;">
       <div class="paywall-spinner"></div>
       <h2>Confirming your payment…</h2>
@@ -688,7 +742,6 @@ const STRIPE_PAYMENT_LINK = "https://buy.stripe.com/7sY8wOgrHgWB2Uh822aAw01";
 const TRIAL_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
 function showPaywall(view) {
-  document.getElementById("paywallBlocked").style.display    = view === "blocked"    ? "block" : "none";
   document.getElementById("paywallConfirming").style.display = view === "confirming" ? "block" : "none";
   document.getElementById("paywallTimeout").style.display    = view === "timeout"    ? "block" : "none";
   document.getElementById("paywallOverlay").classList.add("show");
@@ -719,29 +772,46 @@ async function fetchBillingState() {
   }
 }
 
-// Gate the dashboard. Missing trial_start (e.g. an account created before
-// this feature shipped) is treated as "not yet expired" — fail open rather
-// than lock out existing users on a backfill gap. Returns true if the
-// dashboard should proceed loading, false if the paywall was shown instead.
-async function checkPaywall() {
-  const { billingStatus, trialStart } = await fetchBillingState();
-  if (billingStatus === "active") return true;
-  // Explicitly-terminated accounts are always blocked — the trial-window
-  // check below must never fire for these values, even if trial_start is
-  // recent. This must stay before the !trialStart / elapsed checks.
-  if (billingStatus === "expired" || billingStatus === "canceled") {
-    showPaywall("blocked");
-    return false;
+// ── Plans: Free vs Pro ───────────────────────────────────────────────────────
+// Free (default for every account): analyze notes, see/edit ICD-10 codes,
+//   copy them for manual paste. No Sheets transfer, no Excel/Word download.
+// Pro ($49/month founding price): everything. Granted when the Stripe
+//   webhook has set custom:billing_status = "active".
+// Legacy trials: accounts that started a 14-day trial before the Free plan
+//   launched ("trialing" + a trial_start within 14 days) keep Pro features
+//   until that trial runs out, then drop to Free. New signups get no trial.
+// "expired", "canceled", missing, or any other value → Free (never a lockout).
+// NOTE: this only hides Pro tools in the UI; it is not server-side enforcement.
+let currentPlan = null; // "free" | "pro"
+let legacyTrialDaysLeft = null;
+
+function planFromBillingState(billingStatus, trialStart) {
+  if (billingStatus === "active") return "pro";
+  if (billingStatus === "trialing" && trialStart) {
+    const elapsedMs = Date.now() - parseInt(trialStart, 10);
+    if (Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < TRIAL_DAYS_MS) {
+      legacyTrialDaysLeft = Math.max(1, Math.ceil((TRIAL_DAYS_MS - elapsedMs) / 86400000));
+      return "pro";
+    }
   }
-  // For "trialing", missing/blank, or any other non-terminal value: fall
-  // through to the 14-day trial window. Missing trial_start (accounts
-  // created before this feature) is treated as "not yet expired" — fail
-  // open rather than lock out existing users on a backfill gap.
-  if (!trialStart) return true;
-  const elapsedMs = Date.now() - parseInt(trialStart, 10);
-  if (!Number.isFinite(elapsedMs) || elapsedMs < TRIAL_DAYS_MS) return true;
-  showPaywall("blocked");
-  return false;
+  return "free";
+}
+
+function applyPlan(plan) {
+  currentPlan = plan;
+  document.body.classList.toggle("plan-pro",  plan === "pro");
+  document.body.classList.toggle("plan-free", plan === "free");
+  const badge = document.getElementById("planBadge");
+  badge.textContent = plan === "pro"
+    ? (legacyTrialDaysLeft ? `Trial · ${legacyTrialDaysLeft}d left` : "Pro")
+    : "Free";
+  badge.style.display = "";
+}
+
+async function determinePlan() {
+  const { billingStatus, trialStart } = await fetchBillingState();
+  applyPlan(planFromBillingState(billingStatus, trialStart));
+  return currentPlan;
 }
 
 // Redirect-back fast path (3.4) — polls for the webhook's write rather than
@@ -939,7 +1009,7 @@ function populateFromCarryOver(d) {
 // Check for a carry-over record from the public page's Sheets export fork (3.3).
 async function checkPendingSheetCarryOver() {
   const params = new URLSearchParams(window.location.search);
-  if (params.get("pending") !== "sheets") return;
+  if (params.get("pending") !== "sheets") return; // also used by the public page to hand a note to Free accounts
 
   // Strip the flag immediately so a page refresh doesn't re-trigger this.
   window.history.replaceState({}, "", "/dashboard");
@@ -961,6 +1031,14 @@ async function checkPendingSheetCarryOver() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "deletePendingSheet", sub })
       }).catch(() => {});
+      if (currentPlan !== "pro") {
+        // Free plan: show the carried-over note's codes for copy-paste and
+        // point at the upgrade card instead of opening the Sheets wizard.
+        populateFromCarryOver(_pendingCarryOverData);
+        _pendingCarryOverData = null;
+        document.getElementById("resultsUpgradeCard").scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
       openSheetsWizard();
     }
   } catch(e) { /* no pending record — normal empty flow */ }
@@ -968,18 +1046,25 @@ async function checkPendingSheetCarryOver() {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 (async function init() {
-  // Paywall gate (3.4) runs before anything else loads. Two entry shapes:
+  // Plan check (Free vs Pro) runs before anything else loads. Two entry shapes:
   //  - ?billing=pending: just came back from Stripe — poll for the webhook's
   //    write instead of trusting the redirect itself.
-  //  - normal load: check trial/billing status directly.
+  //  - normal load: read billing status and pick the plan.
   const params = new URLSearchParams(window.location.search);
   if (params.get("billing") === "pending") {
     window.history.replaceState({}, "", "/dashboard");
     const unlocked = await pollForBillingActive();
     if (!unlocked) return; // stuck on the "still confirming" view — don't load the rest of the dashboard
+    applyPlan("pro");
   } else {
-    const ok = await checkPaywall();
-    if (!ok) return; // paywall shown — don't load the rest of the dashboard
+    await determinePlan();
+  }
+
+  if (currentPlan !== "pro") {
+    // Free: no Sheets setup/tab loading. A note carried over from the public
+    // page is still shown so its codes can be copied.
+    await checkPendingSheetCarryOver();
+    return;
   }
 
   if (!SHEET_ID) {
@@ -1191,6 +1276,7 @@ function addICD(code="", desc="") {
       <input class="field-input icd-code-input" type="text" placeholder="E11.65" value="${escHtml(code)}" autocomplete="off"/>
       <input class="field-input icd-desc-input" type="text" placeholder="Description…" value="${escHtml(desc)}" autocomplete="off"/>
       <div class="icd-actions">
+        <button class="copy-code-btn" onclick="copyOneCode(this)" title="Copy this code">📋 Copy</button>
         <button class="search-icd-btn" onclick="openIcdSearch(this)">🔍 Search</button>
         <button class="rm-btn" onclick="this.closest('.icd-item').remove()">✕</button>
       </div>
@@ -1292,6 +1378,10 @@ function resolvedup(choice) {
 
 async function doExport(type) {
   document.getElementById("exportMenu").classList.remove("open");
+  if (currentPlan !== "pro") { // exports are Pro-only (UI guard; menu is hidden on Free anyway)
+    document.getElementById("resultsUpgradeCard").scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
   const errEl = document.getElementById("exportErr");
   const okEl  = document.getElementById("exportOk");
   errEl.classList.remove("show");
@@ -1555,6 +1645,36 @@ function downloadDOCX(d) {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+// ── Copy ICD-10 codes (Free + Pro) ───────────────────────────────────────────
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (e) {
+    // Fallback for browsers without the async clipboard API
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (_) {}
+    ta.remove(); return ok;
+  }
+}
+function flashCopied(btn, label) {
+  const orig = btn.dataset.label || btn.textContent;
+  btn.dataset.label = orig;
+  btn.textContent = label; btn.classList.add("copied");
+  setTimeout(() => { btn.textContent = orig; btn.classList.remove("copied"); }, 1600);
+}
+async function copyOneCode(btn) {
+  const code = btn.closest(".icd-item").querySelector(".icd-code-input").value.trim();
+  if (!code) return;
+  if (await copyText(code)) flashCopied(btn, "✅ Copied");
+}
+async function copyAllCodes() {
+  const btn = document.getElementById("copyAllBtn");
+  const codes = collectData().icd10Codes.map(c => c.code);
+  if (!codes.length) { flashCopied(btn, "No codes to copy"); return; }
+  if (await copyText(codes.join(", "))) flashCopied(btn, `✅ Copied ${codes.length} code${codes.length === 1 ? "" : "s"}`);
+}
+
 function escHtml(s) { return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
 function toB64(f) {

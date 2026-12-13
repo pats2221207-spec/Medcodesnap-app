@@ -2,7 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <!-- Installable web app (home-screen app) -->
+  <link rel="manifest" href="/manifest.webmanifest"/>
+  <meta name="theme-color" content="#1e3d50"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-title" content="MedCodeSnap"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"/>
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png"/>
+  <script src="/pwa.js" defer></script>
   <title>MedCodeSnap — Try It Live</title>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -370,7 +380,7 @@
   <div class="logo">MEDCODESNAP</div>
   <div class="nav-right">
     <div class="badge">Now Live</div>
-    <button type="button" class="trial-cta-btn" id="navTrialBtn" onclick="openSuModal()">Start Your Free Trial</button>
+    <button type="button" class="trial-cta-btn" id="navTrialBtn" onclick="openSuModal()">Sign Up Free</button>
     <a href="/login" class="login-link">Log In</a>
   </div>
 </nav>
@@ -385,7 +395,7 @@
     </div>
 
     <div id="uploadWrap">
-      <div class="free-pill">✨ Free to try, no account needed. Sign up only if you want to export your results.<br>Or skip the demo and <a href="javascript:void(0)" class="trial-pill-link" onclick="openSuModal()">start your free 14-day trial now</a>.</div>
+      <div class="free-pill">✨ Free to try, no account needed. <a href="javascript:void(0)" class="trial-pill-link" onclick="openSuModal()">Create a free account</a> to code real notes securely and copy ICD-10 codes.<br>Need Google Sheets, Excel or Word exports? Upgrade to Pro — $49/month founding price.</div>
       <div class="drop-zone" id="dropZone">
         <input type="file" id="fileIn" accept=".jpg,.jpeg,.png,.pdf" onchange="onFile(this)"/>
         <div class="drop-icon">📋</div>
@@ -507,7 +517,7 @@
 
     </div>
     <div class="foot">
-      <p>Early access demo · Use fictional or de-identified notes only. Demo mode (no sign-in) is not HIPAA-compliant — signed-in accounts, including trial accounts, meet our HIPAA compliance standards.</p>
+      <p>Early access demo · Use fictional or de-identified notes only. Demo mode (no sign-in) is not HIPAA-compliant — signed-in accounts, including free accounts, meet our HIPAA compliance standards.</p>
     </div>
   </div>
 
@@ -531,7 +541,7 @@
   <div class="fb-modal" id="suModal">
     <div id="suStep1">
       <h3>Create your free account</h3>
-      <p class="su-sub">Sign up to export your results. Your analyzed note stays right here — nothing is lost.</p>
+      <p class="su-sub">Free accounts get ICD-10 codes to copy and paste. Exports to Google Sheets, Excel and Word are part of Pro ($49/month founding price). Your analyzed note comes with you — nothing is lost.</p>
       <div class="fl">
         <label>Work Email</label>
         <input type="email" id="suEmail" placeholder="you@practice.com" autocomplete="username"/>
@@ -971,11 +981,47 @@ RTN 4 weeks or sooner if sx worsen.
     openSuModal(type);
   }
 
+  // Pro = Stripe-confirmed "active", or a legacy 14-day trial that hasn't run
+  // out yet. Keep in sync with planFromBillingState() in dashboard/index.html.
+  async function isProAccount() {
+    const accessToken = localStorage.getItem("mcs_access_token");
+    if (!accessToken) return false;
+    try {
+      const data = await cognitoRequest("GetUser", { AccessToken: accessToken });
+      const attrs = data.UserAttributes || [];
+      const get = n => (attrs.find(a => a.Name === n) || {}).Value || null;
+      const status = get("custom:billing_status"), trialStart = get("custom:trial_start");
+      if (status === "active") return true;
+      if (status === "trialing" && trialStart) {
+        const elapsed = Date.now() - parseInt(trialStart, 10);
+        return Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 14 * 24 * 60 * 60 * 1000;
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+
   async function runExport(type, d) {
+    if (type && !(await isProAccount())) {
+      // Free plan: no exports. Hand the note to the dashboard (same short-lived
+      // carry-over record the Sheets flow uses) so its codes can be copied
+      // there, next to the upgrade option.
+      const sub = getSub();
+      if (sub) {
+        try {
+          await fetch(API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "savePendingSheet", sub, data: d })
+          });
+        } catch(e) { /* proceed anyway — dashboard just opens empty */ }
+      }
+      window.location.href = "/dashboard?pending=sheets";
+      return;
+    }
     if (type === "xlsx") { downloadXLSX(d); showGoToDashboard(); }
     else if (type === "docx") { downloadDOCX(d); showGoToDashboard(); }
     else if (!type) {
-      // Trial-only signup (header CTA / banner link) — no export queued, just go to the dashboard.
+      // Plain signup (header CTA / banner link) — no export queued, just go to the dashboard.
       window.location.href = "/dashboard";
     }
     else if (type === "sheets") {
@@ -1133,20 +1179,11 @@ RTN 4 weeks or sooner if sx worsen.
         AuthParameters: { USERNAME: pendingSuEmail, PASSWORD: pendingSuPassword }
       });
       storeSession(auth.AuthenticationResult, pendingSuEmail);
-      // Start the 14-day free trial (3.4) — no credit card required.
-      // Best-effort: a failed write here shouldn't block the export the
-      // user is mid-flow on. The paywall logic on /dashboard treats a
-      // missing trial_start the same as "not yet expired" for this reason.
-      try {
-        await cognitoRequest("UpdateUserAttributes", {
-          AccessToken: auth.AuthenticationResult.AccessToken,
-          UserAttributes: [
-            { Name: "custom:trial_start", Value: String(Date.now()) },
-            { Name: "custom:billing_status", Value: "trialing" }
-          ]
-        });
-      } catch (e) { /* non-fatal, see comment above */ }
-      gtag('event', 'trial_started', {event_category: 'engagement'});
+      // New accounts start on the Free plan — no trial. Nothing is written
+      // to custom:billing_status / custom:trial_start here any more; the
+      // dashboard treats a missing billing_status as Free, and the Stripe
+      // webhook sets "active" (Pro) once someone pays.
+      gtag('event', 'free_signup', {event_category: 'engagement'});
       closeSuModal();
       const type = pendingExportType;
       pendingExportType = null;
